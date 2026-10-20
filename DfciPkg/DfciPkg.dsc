@@ -183,6 +183,10 @@
   }
 
   DfciPkg/Application/DfciMenu/DfciCheck429.inf
+  DfciPkg/Application/DfciRecoveryClient/DfciRecoveryClient.inf {
+    <LibraryClasses>
+      BaseCryptLib|CryptoPkg/Library/BaseCryptLibOnOneCrypto/DxeCryptLib.inf
+  }
 
 [BuildOptions]
 #force deprecated interfaces off

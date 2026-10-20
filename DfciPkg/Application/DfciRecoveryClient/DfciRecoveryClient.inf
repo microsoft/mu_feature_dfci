@@ -1,0 +1,56 @@
+## @file
+# Standalone UEFI Shell client for exercising the DFCI recovery wire protocol.
+#
+# Copyright (C) Microsoft Corporation. All rights reserved.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = DfciRecoveryClient
+  FILE_GUID                      = 8df3f535-a980-45ef-b6e8-59371fe1fab4
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = DfciRecoveryClientEntry
+
+[Sources]
+  DfciRecoveryClient.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  NetworkPkg/NetworkPkg.dec
+  ShellPkg/ShellPkg.dec
+  PcBdsPkg/PcBdsPkg.dec
+  CryptoPkg/CryptoPkg.dec
+  DfciPkg/DfciPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseCryptLib
+  BaseMemoryLib
+  DebugLib
+  FileHandleLib
+  HttpLib
+  MemoryAllocationLib
+  NetLib
+  PrintLib
+  ShellLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gEdkiiHttpTlsCipherListGuid
+  gEfiBootManagerPolicyNetworkGuid
+  gEfiCertX509Guid
+  gEfiTlsCaCertificateGuid
+
+[Protocols]
+  gEfiBootManagerPolicyProtocolGuid
+  gEfiHttpProtocolGuid
+  gEfiHttpServiceBindingProtocolGuid
+  gEfiIp4Config2ProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gMsNetworkDelayProtocolGuid

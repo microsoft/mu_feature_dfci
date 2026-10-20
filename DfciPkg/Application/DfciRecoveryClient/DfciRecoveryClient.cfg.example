@@ -1,0 +1,16 @@
+# DfciRecoveryClient configuration
+bootstrap_url=http://dfci-server/ztd/unauthenticated/dfci/recovery-bootstrap
+recovery_url=https://dfci-server/ztd/unauthenticated/dfci/recovery-packets
+tenant_id=00000000-0000-0000-0000-000000000000
+registration_id=registration-id
+manufacturer="Microsoft Corporation"
+model="Surface Laptop Studio"
+serial_number=serial-number
+# Initial owner SHA-1; a matching bootstrap owner transition replaces it in memory.
+owner_cert_thumbprint=owner-sha1
+https_thumbprint=https-sha1
+https_ca_cert=fs0:\certs\https-ca.der
+tls_version=TLSv1.2
+tls_ciphers=ECDHE-RSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-SHA384:ECDHE-RSA-AES128-SHA256
+output_dir=fs0:\DfciRecoveryClient
+timeout=90
