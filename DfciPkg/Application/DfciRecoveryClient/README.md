@@ -100,6 +100,12 @@ to correlate these lifecycle events in `events.jsonl`:
   `http.response.body.failed` include a `stage` and EFI status to distinguish
   setup, submission, timeout, token completion, size-limit, and receive failures.
 
+HTTP status fields (`http=` and response `status=`) use standard HTTP codes,
+not UEFI enum values. For example, a rejected bootstrap POST reports
+`bootstrap.post.failed efi=HTTP Error http=400` rather than `http=17`.
+A value of `0` means no recognized HTTP status is available. This decoding is
+for logging only; response handling and retry decisions still use the UEFI enum.
+
 Request and response bodies are not copied into the event log because they can
 contain device identifiers, certificates, and signed packets. POST request and
 successful final response bodies are stored in the corresponding JSON artifacts.

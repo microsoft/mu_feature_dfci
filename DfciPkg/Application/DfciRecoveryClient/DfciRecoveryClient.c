@@ -194,6 +194,71 @@ STATIC UINTN              mLogSequence;
 STATIC UINTN              mHttpRequestSequence;
 
 STATIC
+UINTN
+HttpStatusCodeForLog (
+  IN EFI_HTTP_STATUS_CODE  StatusCode
+  )
+{
+  STATIC CONST struct {
+    EFI_HTTP_STATUS_CODE  Status;
+    UINTN                 Code;
+  } StatusCodes[] = {
+    { HTTP_STATUS_100_CONTINUE,                  100 },
+    { HTTP_STATUS_101_SWITCHING_PROTOCOLS,       101 },
+    { HTTP_STATUS_200_OK,                        200 },
+    { HTTP_STATUS_201_CREATED,                   201 },
+    { HTTP_STATUS_202_ACCEPTED,                  202 },
+    { HTTP_STATUS_203_NON_AUTHORITATIVE_INFORMATION, 203 },
+    { HTTP_STATUS_204_NO_CONTENT,                204 },
+    { HTTP_STATUS_205_RESET_CONTENT,             205 },
+    { HTTP_STATUS_206_PARTIAL_CONTENT,           206 },
+    { HTTP_STATUS_300_MULTIPLE_CHOICES,          300 },
+    { HTTP_STATUS_301_MOVED_PERMANENTLY,         301 },
+    { HTTP_STATUS_302_FOUND,                     302 },
+    { HTTP_STATUS_303_SEE_OTHER,                 303 },
+    { HTTP_STATUS_304_NOT_MODIFIED,              304 },
+    { HTTP_STATUS_305_USE_PROXY,                 305 },
+    { HTTP_STATUS_307_TEMPORARY_REDIRECT,         307 },
+    { HTTP_STATUS_308_PERMANENT_REDIRECT,         308 },
+    { HTTP_STATUS_400_BAD_REQUEST,               400 },
+    { HTTP_STATUS_401_UNAUTHORIZED,              401 },
+    { HTTP_STATUS_402_PAYMENT_REQUIRED,          402 },
+    { HTTP_STATUS_403_FORBIDDEN,                 403 },
+    { HTTP_STATUS_404_NOT_FOUND,                 404 },
+    { HTTP_STATUS_405_METHOD_NOT_ALLOWED,        405 },
+    { HTTP_STATUS_406_NOT_ACCEPTABLE,            406 },
+    { HTTP_STATUS_407_PROXY_AUTHENTICATION_REQUIRED, 407 },
+    { HTTP_STATUS_408_REQUEST_TIME_OUT,          408 },
+    { HTTP_STATUS_409_CONFLICT,                  409 },
+    { HTTP_STATUS_410_GONE,                      410 },
+    { HTTP_STATUS_411_LENGTH_REQUIRED,           411 },
+    { HTTP_STATUS_412_PRECONDITION_FAILED,       412 },
+    { HTTP_STATUS_413_REQUEST_ENTITY_TOO_LARGE,  413 },
+    { HTTP_STATUS_414_REQUEST_URI_TOO_LARGE,     414 },
+    { HTTP_STATUS_415_UNSUPPORTED_MEDIA_TYPE,    415 },
+    { HTTP_STATUS_416_REQUESTED_RANGE_NOT_SATISFIED, 416 },
+    { HTTP_STATUS_417_EXPECTATION_FAILED,        417 },
+    { HTTP_STATUS_429_TOO_MANY_REQUESTS,         429 },
+    { HTTP_STATUS_500_INTERNAL_SERVER_ERROR,     500 },
+    { HTTP_STATUS_501_NOT_IMPLEMENTED,           501 },
+    { HTTP_STATUS_502_BAD_GATEWAY,               502 },
+    { HTTP_STATUS_503_SERVICE_UNAVAILABLE,       503 },
+    { HTTP_STATUS_504_GATEWAY_TIME_OUT,          504 },
+    { HTTP_STATUS_505_HTTP_VERSION_NOT_SUPPORTED, 505 }
+  };
+  UINTN  Index;
+
+  for (Index = 0; Index < ARRAY_SIZE (StatusCodes); Index++) {
+    if (StatusCodes[Index].Status == StatusCode) {
+      return StatusCodes[Index].Code;
+    }
+  }
+
+  // Zero denotes an unavailable or unsupported HTTP status, not a wire code.
+  return 0;
+}
+
+STATIC
 CHAR8 *
 JsonEscapeString (
   IN CONST CHAR8  *Value
@@ -1601,7 +1666,7 @@ HttpTransaction (
   Result->HeaderCount = ResponseMessage.HeaderCount;
   LengthHeader = HttpFindHeader (Result->HeaderCount, Result->Headers, HTTP_HEADER_CONTENT_LENGTH);
   ContentLength = (LengthHeader == NULL) ? 0 : AsciiStrDecimalToUintn (LengthHeader->FieldValue);
-  LogMessage ("INFO", "http.response.headers request_id=%u phase=%a operation=%a attempt=%u method=%a url=%a status=%u header_count=%u content_length=%u", RequestId, Phase, Operation, Attempt, MethodName, Url, Result->StatusCode, Result->HeaderCount, ContentLength);
+  LogMessage ("INFO", "http.response.headers request_id=%u phase=%a operation=%a attempt=%u method=%a url=%a status=%u header_count=%u content_length=%u", RequestId, Phase, Operation, Attempt, MethodName, Url, HttpStatusCodeForLog (Result->StatusCode), Result->HeaderCount, ContentLength);
   LogHttpHeaders (RequestId, "response", Result->HeaderCount, Result->Headers);
   LocationHeader = HttpFindHeader (Result->HeaderCount, Result->Headers, HTTP_HEADER_LOCATION);
   if (LocationHeader != NULL) {
@@ -1664,7 +1729,7 @@ HttpTransaction (
     Result->BodySize = Current;
   }
 
-  LogMessage ("INFO", "http.response.complete request_id=%u phase=%a operation=%a attempt=%u method=%a url=%a status=%u body_bytes=%u", RequestId, Phase, Operation, Attempt, MethodName, Url, Result->StatusCode, Result->BodySize);
+  LogMessage ("INFO", "http.response.complete request_id=%u phase=%a operation=%a attempt=%u method=%a url=%a status=%u body_bytes=%u", RequestId, Phase, Operation, Attempt, MethodName, Url, HttpStatusCodeForLog (Result->StatusCode), Result->BodySize);
 
 Done:
   if (RequestMessage.Headers != NULL) {
@@ -1757,7 +1822,7 @@ RunAsyncPhase (
     ZeroMem (&Response, sizeof (Response));
     Status = HttpTransaction (Session, Phase, "submit", Attempt + 1, HttpMethodPost, Url, Body, BodySize, TimeoutMs, &Response);
     if (EFI_ERROR (Status)) {
-      LogMessage ("ERROR", "%a.post.failed efi=%r http=%u", Phase, Status, Response.StatusCode);
+      LogMessage ("ERROR", "%a.post.failed efi=%r http=%u", Phase, Status, HttpStatusCodeForLog (Response.StatusCode));
       FreeHttpResponse (&Response);
       return Status;
     }
@@ -1767,7 +1832,7 @@ RunAsyncPhase (
     }
 
     if (Response.StatusCode != HTTP_STATUS_429_TOO_MANY_REQUESTS) {
-      LogMessage ("ERROR", "%a.post.failed efi=%r http=%u", Phase, EFI_PROTOCOL_ERROR, Response.StatusCode);
+      LogMessage ("ERROR", "%a.post.failed efi=%r http=%u", Phase, EFI_PROTOCOL_ERROR, HttpStatusCodeForLog (Response.StatusCode));
       FreeHttpResponse (&Response);
       return EFI_PROTOCOL_ERROR;
     }
@@ -1780,13 +1845,13 @@ RunAsyncPhase (
       if (Delay > 24) { Delay = 24; }
     }
 
-    LogMessage ("INFO", "%a.post.retry attempt=%u http=%u delay_seconds=%u", Phase, Attempt + 1, Response.StatusCode, Delay);
+    LogMessage ("INFO", "%a.post.retry attempt=%u http=%u delay_seconds=%u", Phase, Attempt + 1, HttpStatusCodeForLog (Response.StatusCode), Delay);
     FreeHttpResponse (&Response);
     gBS->Stall ((UINTN)Delay * 1000000);
   }
 
   if (Response.StatusCode != HTTP_STATUS_202_ACCEPTED) {
-    LogMessage ("ERROR", "%a.post.failed efi=%r http=%u", Phase, EFI_PROTOCOL_ERROR, Response.StatusCode);
+    LogMessage ("ERROR", "%a.post.failed efi=%r http=%u", Phase, EFI_PROTOCOL_ERROR, HttpStatusCodeForLog (Response.StatusCode));
     FreeHttpResponse (&Response);
     return EFI_PROTOCOL_ERROR;
   }
@@ -1839,12 +1904,12 @@ RunAsyncPhase (
       if (Delay > 24) { Delay = 24; }
     }
 
-    LogMessage ("INFO", "%a.poll.retry poll=%u http=%u delay_seconds=%u", Phase, Poll + 1, Response.StatusCode, Delay);
+    LogMessage ("INFO", "%a.poll.retry poll=%u http=%u delay_seconds=%u", Phase, Poll + 1, HttpStatusCodeForLog (Response.StatusCode), Delay);
     FreeHttpResponse (&Response);
     gBS->Stall ((UINTN)Delay * 1000000);
   }
 
-  LogMessage ("ERROR", "%a.poll.failed efi=%r http=%u", Phase, Status, Response.StatusCode);
+  LogMessage ("ERROR", "%a.poll.failed efi=%r http=%u", Phase, Status, HttpStatusCodeForLog (Response.StatusCode));
   FreeHttpResponse (&Response);
   FreePool (PollUrl);
   return EFI_ERROR (Status) ? Status : EFI_TIMEOUT;
