@@ -39,7 +39,8 @@ DfciRecoveryClient.efi --config fs0:\recovery.cfg \
 
 Configuration is loaded first. Any option explicitly present on the command
 line replaces the corresponding file value. See `DfciRecoveryClient.cfg.example`
-for all supported keys.
+for all supported keys. File paths such as `https_ca_cert=fs0:\certs\https-ca.der`
+and `output_dir=fs0:\DfciRecoveryClient` are UEFI Shell paths.
 
 `--recovery-url` can be omitted when the bootstrap `SettingsPacket` supplies
 `Dfci.RecoveryUrl.String`. Recognized bootstrap values replace the command-line
@@ -109,8 +110,13 @@ The application accepts only `TLSv1.2`. The firmware HTTP stack does not expose
 portable per-request TLS-version or negotiated-session getters, so the platform
 must build `TlsDxe`/`HttpDxe` for TLS 1.2. Cipher input is validated and written
 as RFC 5246 IANA IDs to `HttpTlsCipherList`; the previous variable is restored
-on exit. A supplied or bootstrap-returned DER CA certificate is temporarily
-installed in `TlsCaCertificate` and also restored on exit.
+on exit. The original `TlsCaCertificate` variable is always saved and restored
+on exit. Immediately before the recovery HTTPS request, the client sets
+`TlsCaCertificate` to a single DER CA certificate: the bootstrap-returned
+`Dfci.HttpsCert.Binary` when present, otherwise the `--https-ca-cert` /
+`https_ca_cert` file. If neither is available, recovery is not attempted and
+the run fails with `EFI_NOT_FOUND`. The input certificate is also installed at
+startup so an HTTPS bootstrap URL can use it.
 
 The event log differentiates HTTP configuration, request, response, timeout,
 certificate/hostname validation (`EFI_SECURITY_VIOLATION`), status-code, and

@@ -118,6 +118,14 @@ typedef struct {
   UINT32  TimeoutMs;
   UINT16  *CipherIds;
   UINTN   CipherCount;
+  //
+  // HTTPS CA certificate installed immediately before the recovery request.
+  // Seeded from --https-ca-cert/https_ca_cert and replaced by bootstrap
+  // Dfci.HttpsCert.Binary when present.
+  //
+  UINT8        *HttpsCaCertData;
+  UINTN        HttpsCaCertDataSize;
+  CONST CHAR8  *HttpsCaCertSource;
 } CLIENT_CONFIG;
 
 typedef struct {
@@ -481,7 +489,9 @@ PrintUsage (
     "  --config FILE            Load key=value settings; CLI values override them\n"
     "  --recovery-url URL       Optional when supplied by bootstrap SettingsPacket\n"
     "  --https-ca-cert FILE     DER CA certificate used only for this run\n"
+    "                           (config key: https_ca_cert)\n"
     "  --output-dir DIR         Artifact directory (default: DfciRecoveryClient)\n"
+    "                           (config key: output_dir)\n"
     "  --timeout SECONDS        Per-operation timeout (default: 90)\n"
     "Cipher LIST accepts colon-separated OpenSSL or IANA names for the four\n"
     "ECDHE-RSA AES 128/256 GCM/CBC SHA256/SHA384 suites used by DFCI.\n"
@@ -1032,6 +1042,11 @@ SetTlsCaCertificate (
   Signature               = (EFI_SIGNATURE_DATA *)(List + 1);
   CopyGuid (&Signature->SignatureOwner, &gEfiCallerIdGuid);
   CopyMem (Signature->SignatureData, Certificate, CertificateSize);
+  //
+  // Delete first so an existing variable with different attributes cannot
+  // block the replacement.
+  //
+  gRT->SetVariable (EFI_TLS_CA_CERTIFICATE_VARIABLE, &gEfiTlsCaCertificateGuid, 0, 0, NULL);
   Status = gRT->SetVariable (
                   EFI_TLS_CA_CERTIFICATE_VARIABLE,
                   &gEfiTlsCaCertificateGuid,
@@ -1081,13 +1096,22 @@ InstallTlsConfiguration (
                   );
   FreePool (WireCiphers);
   LogMessage (EFI_ERROR (Status) ? "ERROR" : "INFO", "tls.cipher.variable count=%u status=%r", Config->CipherCount, Status);
-  if (EFI_ERROR (Status) || (Config->HttpsCaCert == NULL)) {
+  if (EFI_ERROR (Status)) {
     return Status;
   }
 
+  //
+  // Always capture the original CA variable: bootstrap may replace it even
+  // when no input certificate was supplied.
+  //
   Status = SaveVariable (EFI_TLS_CA_CERTIFICATE_VARIABLE, &gEfiTlsCaCertificateGuid, SavedCa);
   if (EFI_ERROR (Status)) {
     return Status;
+  }
+
+  if (Config->HttpsCaCert == NULL) {
+    LogMessage ("INFO", "tls.ca.input absent; bootstrap must supply %a before recovery", HTTPS_CERT_ID);
+    return EFI_SUCCESS;
   }
 
   Status = ReadFile (Config->HttpsCaCert, &Certificate, &CertificateSize);
@@ -1097,8 +1121,39 @@ InstallTlsConfiguration (
   }
 
   Status = SetTlsCaCertificate (Certificate, CertificateSize);
-  LogMessage (EFI_ERROR (Status) ? "ERROR" : "INFO", "tls.ca.install path=%s bytes=%u status=%r", Config->HttpsCaCert, CertificateSize, Status);
-  FreePool (Certificate);
+  LogMessage (EFI_ERROR (Status) ? "ERROR" : "INFO", "tls.ca.install source=input path=%s bytes=%u status=%r", Config->HttpsCaCert, CertificateSize, Status);
+  if (EFI_ERROR (Status)) {
+    FreePool (Certificate);
+    return Status;
+  }
+
+  Config->HttpsCaCertData     = Certificate;
+  Config->HttpsCaCertDataSize = CertificateSize;
+  Config->HttpsCaCertSource   = "input";
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+InstallRecoveryCaCertificate (
+  IN CLIENT_CONFIG  *Config
+  )
+{
+  EFI_STATUS  Status;
+
+  if (Config->HttpsCaCertData == NULL) {
+    LogMessage ("ERROR", "recovery.tls.ca.missing provide --https-ca-cert/https_ca_cert or bootstrap %a", HTTPS_CERT_ID);
+    return EFI_NOT_FOUND;
+  }
+
+  Status = SetTlsCaCertificate (Config->HttpsCaCertData, Config->HttpsCaCertDataSize);
+  LogMessage (
+    EFI_ERROR (Status) ? "ERROR" : "INFO",
+    "recovery.tls.ca.install source=%a bytes=%u status=%r",
+    Config->HttpsCaCertSource,
+    Config->HttpsCaCertDataSize,
+    Status
+    );
   return Status;
 }
 
@@ -1961,9 +2016,10 @@ ApplyXmlStringSetting (
 STATIC
 EFI_STATUS
 ApplyXmlCertificateSetting (
-  IN CHAR8         *Xml,
-  IN UINTN         XmlSize,
-  IN CONST CHAR16  *OutputDir
+  IN CHAR8              *Xml,
+  IN UINTN              XmlSize,
+  IN OUT CLIENT_CONFIG  *Config,
+  IN CONST CHAR16       *OutputDir
   )
 {
   CHAR8       *IdPosition;
@@ -2007,15 +2063,26 @@ ApplyXmlCertificateSetting (
   }
 
   Status = Base64Decode (Value, EncodedSize, Certificate, &CertificateSize);
-  if (!EFI_ERROR (Status)) {
-    UnicodeSPrint (Path, sizeof (Path), L"%s\\bootstrap-https-certificate.der", OutputDir);
-    WriteArtifact (Path, Certificate, CertificateSize);
-    Status = SetTlsCaCertificate (Certificate, CertificateSize);
-    LogMessage (EFI_ERROR (Status) ? "ERROR" : "INFO", "bootstrap.setting.applied id=%a certificate_bytes=%u tls_ca_status=%r", HTTPS_CERT_ID, CertificateSize, Status);
+  if (EFI_ERROR (Status)) {
+    FreePool (Certificate);
+    return Status;
   }
 
-  FreePool (Certificate);
-  return Status;
+  UnicodeSPrint (Path, sizeof (Path), L"%s\\bootstrap-https-certificate.der", OutputDir);
+  WriteArtifact (Path, Certificate, CertificateSize);
+  if (Config->HttpsCaCertData != NULL) {
+    FreePool (Config->HttpsCaCertData);
+  }
+
+  //
+  // Staged here and installed by InstallRecoveryCaCertificate immediately
+  // before the recovery request; replaces any input certificate.
+  //
+  Config->HttpsCaCertData     = Certificate;
+  Config->HttpsCaCertDataSize = CertificateSize;
+  Config->HttpsCaCertSource   = "bootstrap";
+  LogMessage ("INFO", "bootstrap.setting.applied id=%a certificate_bytes=%u staged_for_recovery", HTTPS_CERT_ID, CertificateSize);
+  return EFI_SUCCESS;
 }
 
 STATIC
@@ -2296,7 +2363,7 @@ ApplyBootstrapSettings (
     goto Done;
   }
 
-  Status = ApplyXmlCertificateSetting (Xml, XmlSize, OutputDir);
+  Status = ApplyXmlCertificateSetting (Xml, XmlSize, Config, OutputDir);
   if (Status == EFI_NOT_FOUND) {
     Status = EFI_SUCCESS;
   }
@@ -2386,6 +2453,15 @@ RunClientOnNic (
   }
 
   DestroyHttpSession (&Session);
+  //
+  // The recovery endpoint is HTTPS; its CA must be installed before the new
+  // HTTP child is created so HttpDxe loads it into the TLS session.
+  //
+  Status = InstallRecoveryCaCertificate (Config);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
   Status = CreateHttpSession (NicHandle, Config->TimeoutMs, &Session);
   if (EFI_ERROR (Status)) {
     return Status;
@@ -2431,6 +2507,10 @@ FreeConfig (
 
   if (Config->CipherIds != NULL) {
     FreePool (Config->CipherIds);
+  }
+
+  if (Config->HttpsCaCertData != NULL) {
+    FreePool (Config->HttpsCaCertData);
   }
 
   ZeroMem (Config, sizeof (*Config));

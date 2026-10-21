@@ -18,7 +18,9 @@ artifacts on disk and mirrors the request/response logic of the in-firmware
    `--output-dir`, `--timeout`, etc.).
 4. Create/open the `--output-dir` and open `events.jsonl` for structured logging.
 5. `InstallTlsConfiguration` — saves the existing cipher-list and TLS CA-cert
-   variables, then installs the caller-supplied cipher list and HTTPS CA cert.
+   variables, installs the caller-supplied cipher list, and, when
+   `--https-ca-cert`/`https_ca_cert` is set, installs that CA cert and keeps a
+   copy for the recovery phase.
 6. `BootManagerPolicy->ConnectDeviceClass(Network)` — bring up the NIC stack.
 7. `LocateHandleBuffer` for `gEfiHttpServiceBindingProtocolGuid` — enumerate NICs.
 
@@ -33,8 +35,9 @@ For each NIC (until success **or** the server was reached):
    in-memory owner SHA-1 thumbprint for owner-certificate replacements. This
    also runs when `SettingsPacket` is null/absent; invalid or mistargeted
    transitions stop recovery. Then decode the `SettingsPacket`, structurally parse the
-   XML (signature **not** trusted), write artifacts, install any new HTTPS CA cert
-   inline via `SetTlsCaCertificate`, and update the in-memory config URLs
+   XML (signature **not** trusted), write artifacts, stage any
+   `Dfci.HttpsCert.Binary` CA cert for recovery (replacing the input cert), and
+   update the in-memory config URLs
    (recovery/bootstrap URL, tenant, registration id).
 5. If either transition changed the in-memory config, recreate the HTTP session
    and repeat steps 3-4 with the updated config until a pass has no
@@ -44,7 +47,10 @@ For each NIC (until success **or** the server was reached):
    and return `EFI_ABORTED` without recovery. Errors stop the run. Numbered
    request/response artifacts preserve each bootstrap exchange.
 6. If no recovery URL is available after bootstrap stabilizes → error out.
-7. Tear down and recreate the HTTP session (fresh TLS state for the new cert).
+7. Tear down the HTTP session, then `InstallRecoveryCaCertificate` sets
+   `TlsCaCertificate` from the bootstrap cert, or else the input cert. If
+   neither exists, stop with `EFI_NOT_FOUND` before any recovery request.
+   Then recreate the HTTP session so TLS loads that CA.
 8. **Recovery phase**: `BuildJson(Bootstrap=FALSE)` → `RunAsyncPhase("recovery", RecoveryUrl)`.
    The recovery packet is captured to disk only — no DFCI state is read or modified.
 
@@ -98,15 +104,18 @@ flowchart TD
     PollStatus -- 202/429 --> PollWait[Wait Retry-After 1..24s]
     PollWait --> Poll
     PollStatus -- other --> PhaseErr
-    PollStatus -- 200 --> ApplyBoot[ApplyBootstrapSettings\nvalidate transitions, update owner thumbprint,\napply XML, set TLS CA cert, update URLs]
+    PollStatus -- 200 --> ApplyBoot[ApplyBootstrapSettings\nvalidate transitions, update owner thumbprint,\napply XML, stage TLS CA cert, update URLs]
 
     ApplyBoot --> TransitionChanged{Transition changed\nconfiguration?}
     TransitionChanged -- Yes --> BootstrapSession[Destroy + CreateHttpSession]
     BootstrapSession --> BJson1
     TransitionChanged -- No --> HasRecovery{Recovery URL\navailable?}
     HasRecovery -- No --> NicEnd
-    HasRecovery -- Yes --> ReSession[Destroy + CreateHttpSession]
-    ReSession --> BJson2[BuildJson Bootstrap=FALSE]
+    HasRecovery -- Yes --> ReSession[DestroyHttpSession]
+    ReSession --> SetCa{InstallRecoveryCaCertificate\nbootstrap cert, else input cert}
+    SetCa -- none/failed --> NicEnd
+    SetCa -- installed --> NewSession[CreateHttpSession]
+    NewSession --> BJson2[BuildJson Bootstrap=FALSE]
     BJson2 --> RPhase[RunAsyncPhase 'recovery'\nRecoveryUrl]
     RPhase --> Capture[Capture recovery packet\nto disk - no DFCI changes]
     Capture --> NicEnd[Record NIC status]
