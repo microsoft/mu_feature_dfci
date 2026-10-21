@@ -11,18 +11,21 @@ artifacts on disk and mirrors the request/response logic of the in-firmware
 
 ### 1. Startup and configuration (`DfciRecoveryClientEntry`)
 1. `ShellInitialize`.
-2. `StartNetworking` — installs the network-delay protocol so the network stack
-   starts (temporary hack in lieu of a BDS policy).
-3. `ParseCommandLine` — merges a `--config` file (if any) with individual CLI
+2. `ParseCommandLine` — merges a `--config` file (if any) with individual CLI
    overrides (`--bootstrap-url`, `--recovery-url`, `--tenant-id`, TLS options,
    `--output-dir`, `--timeout`, etc.).
-4. Create/open the `--output-dir` and open `events.jsonl` for structured logging.
-5. `InstallTlsConfiguration` — saves the existing cipher-list and TLS CA-cert
+3. Create/open the `--output-dir` and open `events.jsonl` for structured logging.
+4. `InstallTlsConfiguration` — saves the existing cipher-list and TLS CA-cert
    variables, installs the caller-supplied cipher list, and, when
    `--https-ca-cert`/`https_ca_cert` is set, installs that CA cert and keeps a
    copy for the recovery phase.
-6. `BootManagerPolicy->ConnectDeviceClass(Network)` — bring up the NIC stack.
-7. `LocateHandleBuffer` for `gEfiHttpServiceBindingProtocolGuid` — enumerate NICs.
+5. `StartNetworking` — calls `BootManagerPolicy->ConnectDeviceClass(Network)`,
+   which installs `gMsNetworkDelayProtocolGuid` and runs ConnectAll so the
+   network drivers bind. The client must not install the guard itself first:
+   the platform policy skips ConnectAll when the guard already exists. If the
+   policy protocol is missing, the client installs the guard and recursively
+   connects all handles.
+6. `LocateHandleBuffer` for `gEfiHttpServiceBindingProtocolGuid` — enumerate NICs.
 
 ### 2. Per-NIC processing (`RunClientOnNic`)
 For each NIC (until success **or** the server was reached):
@@ -75,11 +78,11 @@ This mirrors `ProcessAsyncRequest` in `DfciRequest.c`:
 
 ```mermaid
 flowchart TD
-    Start([DfciRecoveryClientEntry]) --> Init[ShellInitialize / StartNetworking]
+    Start([DfciRecoveryClientEntry]) --> Init[ShellInitialize]
     Init --> Parse[ParseCommandLine\nconfig file + CLI overrides]
     Parse --> OutDir[Create/open output dir\nopen events.jsonl]
     OutDir --> Tls[InstallTlsConfiguration\nsave + set cipher list & CA cert]
-    Tls --> Connect[BootManagerPolicy\nConnectDeviceClass Network]
+    Tls --> Connect[StartNetworking\nBootManagerPolicy ConnectDeviceClass Network\ninstalls delay guard + ConnectAll]
     Connect --> Nics[LocateHandleBuffer\nHTTP ServiceBinding NICs]
     Nics --> NicFound{NIC handles\nfound?}
     NicFound -- No --> Restore

@@ -72,29 +72,66 @@ STATIC CONST SHELL_PARAM_ITEM  mParamList[] = {
   { NULL,                        TypeMax   }
 };
 
-//hack in the start networking function from the library.  
-//we should have a way to do this with bds policy protocol 
-//but for now this will be in. 
+STATIC
+VOID
+LogMessage (
+  IN CONST CHAR8  *Level,
+  IN CONST CHAR8  *Format,
+  ...
+  );
+
+//
+// Start the network stack. The platform's network drivers stay dormant until
+// gMsNetworkDelayProtocolGuid exists AND controllers are reconnected.
+// BootManagerPolicy ConnectDeviceClass(Network) does both, but only when the
+// guard protocol is not yet installed; installing the guard first makes it
+// skip ConnectAll and leaves the network unstarted.
+//
+STATIC
 EFI_STATUS
-EFIAPI
-StartNetworking (EFI_HANDLE *H
+StartNetworking (
+  VOID
   )
 {
-  EFI_STATUS  Status;
-  VOID        *Interface;
+  EFI_BOOT_MANAGER_POLICY_PROTOCOL  *BootPolicy;
+  EFI_HANDLE                        GuardHandle;
+  EFI_HANDLE                        *Handles;
+  UINTN                             HandleCount;
+  UINTN                             Index;
+  VOID                              *Interface;
+  EFI_STATUS                        Status;
 
-  Status = gBS->LocateProtocol (&gMsNetworkDelayProtocolGuid, NULL, &Interface);
-  if (EFI_NOT_FOUND == Status) {
-    Status = gBS->InstallProtocolInterface (
-                    H,
-                    &gMsNetworkDelayProtocolGuid,
-                    EFI_NATIVE_INTERFACE,
-                    NULL
-                    );
-    DEBUG ((DEBUG_INFO, "%a Starting Network Stack\n", __FUNCTION__));
+  Status = gBS->LocateProtocol (&gEfiBootManagerPolicyProtocolGuid, NULL, (VOID **)&BootPolicy);
+  if (!EFI_ERROR (Status)) {
+    Status = BootPolicy->ConnectDeviceClass (BootPolicy, &gEfiBootManagerPolicyNetworkGuid);
+    LogMessage (EFI_ERROR (Status) ? "WARN" : "INFO", "network.connect method=boot_manager_policy status=%r", Status);
+    return Status;
   }
 
-  return Status;
+  LogMessage ("WARN", "network.connect boot_manager_policy_unavailable status=%r; connecting manually", Status);
+  Status = gBS->LocateProtocol (&gMsNetworkDelayProtocolGuid, NULL, &Interface);
+  if (Status == EFI_NOT_FOUND) {
+    GuardHandle = NULL;
+    Status      = gBS->InstallProtocolInterface (&GuardHandle, &gMsNetworkDelayProtocolGuid, EFI_NATIVE_INTERFACE, NULL);
+    LogMessage (EFI_ERROR (Status) ? "ERROR" : "INFO", "network.delay_guard.install status=%r", Status);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+
+  Status = gBS->LocateHandleBuffer (AllHandles, NULL, NULL, &HandleCount, &Handles);
+  if (EFI_ERROR (Status)) {
+    LogMessage ("ERROR", "network.connect method=manual status=%r", Status);
+    return Status;
+  }
+
+  for (Index = 0; Index < HandleCount; Index++) {
+    gBS->ConnectController (Handles[Index], NULL, NULL, TRUE);
+  }
+
+  FreePool (Handles);
+  LogMessage ("INFO", "network.connect method=manual handles=%u", HandleCount);
+  return EFI_SUCCESS;
 }
 
 
@@ -2526,7 +2563,6 @@ DfciRecoveryClientEntry (
   CLIENT_CONFIG                   Config;
   SAVED_VARIABLE                  SavedCiphers;
   SAVED_VARIABLE                  SavedCa;
-  EFI_BOOT_MANAGER_POLICY_PROTOCOL *BootPolicy;
   EFI_HANDLE                      *NicHandles;
   UINTN                           NicCount;
   UINTN                           NicIndex;
@@ -2539,8 +2575,6 @@ DfciRecoveryClientEntry (
   if (EFI_ERROR (Status)) {
     return Status;
   }
-
-  StartNetworking (&ImageHandle);
 
   Status = ParseCommandLine (&Config);
   if (Status == EFI_ABORTED) {
@@ -2580,11 +2614,7 @@ DfciRecoveryClientEntry (
     goto Done;
   }
 
-  Status = gBS->LocateProtocol (&gEfiBootManagerPolicyProtocolGuid, NULL, (VOID **)&BootPolicy);
-  if (!EFI_ERROR (Status)) {
-    Status = BootPolicy->ConnectDeviceClass (BootPolicy, &gEfiBootManagerPolicyNetworkGuid);
-    LogMessage (EFI_ERROR (Status) ? "WARN" : "INFO", "network.connect status=%r", Status);
-  }
+  StartNetworking ();
 
   NicHandles = NULL;
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiHttpServiceBindingProtocolGuid, NULL, &NicCount, &NicHandles);
