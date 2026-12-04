@@ -111,7 +111,7 @@ GetHttpErrorMsg (
       break;
 
     case HTTP_STATUS_101_SWITCHING_PROTOCOLS:
-      Msg = "Informational: 301 Switching Protocols";
+      Msg = "Informational: 101 Switching Protocols";
       break;
 
     case HTTP_STATUS_200_OK:
@@ -131,7 +131,7 @@ GetHttpErrorMsg (
       break;
 
     case HTTP_STATUS_204_NO_CONTENT:
-      Msg = "Success: 3204 No Content";
+      Msg = "Success: 204 No Content";
       break;
 
     case HTTP_STATUS_205_RESET_CONTENT:
