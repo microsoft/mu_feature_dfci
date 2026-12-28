@@ -44,10 +44,15 @@ ${CERTS_DIR}            Certs
 
 ${TARGET_VERSION}       V2
 
-${TOOL_DFCI_VERIFY}     Support${/}Tools${/}DfciVerify.exe
+${TOOL_DFCI_VERIFY}     ${DFCI_PY_PATH}${/}DfciVerify.py
 
 
 *** Keywords ***
+
+Verify Provisioning Package
+    [Arguments]    ${package}    ${signing_cert}    ${expected_rc}=0
+    ${result}=    Run Process    ${{sys.executable}}    ${TOOL_DFCI_VERIFY}    ${package}    ${signing_cert}
+    Should Be Equal As Integers    ${result.rc}    ${expected_rc}    msg=${result.stderr}
 
 
 *** Test Cases ***
@@ -97,41 +102,14 @@ Build Enroll of DDS_CA cert, signed by ZTD_CA.pfx, and verify
     Create Dfci Provisioning Package  ${binPackageFile}  ${signPfxFile}  ${ownerPfxFile}  ${ownerCerFile}  ${OWNER_KEY_INDEX}  @{TARGET_PARAMETERS}
     Print Provisioning Package        ${binPackageFile}  ${applyPackageFile}
 
-    #
-    # The following verification operations are expected to pass
-    #
+    Verify Provisioning Package    ${binPackageFile}    ${signCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${ownerCerFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${altCerFile}      1
 
-    # Verify that the package can be verified with the signed CA.cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the owner .cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the alt Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    #
-    # The following verification operations are expected to fail
-    #
-
-    # Verify that the package can not be verified with the signed CA.pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the owner .pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the UEFI leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the alt Leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altPfxFile}
-    Should Be True  ${Result.rc} != 0
+    Verify Provisioning Package    ${binPackageFile}    ${signPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${ownerPfxFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altPfxFile}      1
 
 
 Build Enroll of DDS CA cert, signed by ZTD_Leaf.pfx, and verify
@@ -163,49 +141,15 @@ Build Enroll of DDS CA cert, signed by ZTD_Leaf.pfx, and verify
     Create Dfci Provisioning Package  ${binPackageFile}  ${signPfxFile}  ${ownerPfxFile}  ${ownerCerFile}  ${OWNER_KEY_INDEX}  @{TARGET_PARAMETERS}
     Print Provisioning Package        ${binPackageFile}  ${applyPackageFile}
 
-    #
-    # The following verification operations are expected to pass
-    #
+    Verify Provisioning Package    ${binPackageFile}    ${signCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${ownerCerFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${altCerFile}      1
 
-    # Verify that the package can be verified with the signed CA.cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the owner .cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the UEFI Leaf cer file
-    #
-    # This is the standard UEFI method.  Owner Cert is the CA cert, signed by the ZTD Leaf cert.
-    # The Owner Cert will self verify its own signing, and the ZTD Leaf will be used to sign
-    # the overall packet.
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the alt Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    #
-    # The following verification operations are expected to fail
-    #
-
-    # Verify that the package can not be verified with the signed CA.pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the owner .pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the UEFI leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the alt Leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altPfxFile}
-    Should Be True  ${Result.rc} != 0
+    Verify Provisioning Package    ${binPackageFile}    ${signPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${ownerPfxFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altPfxFile}      1
 
 
 Build Enroll of DDS CA cert, signed by DDS_Leaf.pfx, and verify
@@ -237,49 +181,15 @@ Build Enroll of DDS CA cert, signed by DDS_Leaf.pfx, and verify
     Create Dfci Provisioning Package  ${binPackageFile}  ${signPfxFile}  ${ownerPfxFile}  ${ownerCerFile}  ${OWNER_KEY_INDEX}  @{TARGET_PARAMETERS}
     Print Provisioning Package        ${binPackageFile}  ${applyPackageFile}
 
-    #
-    # The following verification operations are expected to pass
-    #
+    Verify Provisioning Package    ${binPackageFile}    ${signCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${ownerCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${uefiCerFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altCerFile}      1
 
-    # Verify that the package can be verified with the signed CA.cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the owner .cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the UEFI Leaf cer file
-    #
-    # This is the standard UEFI method.  Owner Cert is the CA cert, signed by the Leaf cert.
-    # The Owner Cert will self verify its own signing, and the Leaf will be used to sign
-    # the overall packet.
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the alt Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    #
-    # The following verification operations are expected to fail
-    #
-
-    # Verify that the package can not be verified with the signed CA.pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the owner .pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the UEFI leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the alt Leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altPfxFile}
-    Should Be True  ${Result.rc} != 0
+    Verify Provisioning Package    ${binPackageFile}    ${signPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${ownerPfxFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altPfxFile}      1
 
 
 Build Enroll of MDM CA cert, signed by DDS_Leaf.pfx, and verify
@@ -311,45 +221,15 @@ Build Enroll of MDM CA cert, signed by DDS_Leaf.pfx, and verify
     Create Dfci Provisioning Package  ${binPackageFile}  ${signPfxFile}  ${ownerPfxFile}  ${ownerCerFile}  ${OWNER_KEY_INDEX}  @{TARGET_PARAMETERS}
     Print Provisioning Package        ${binPackageFile}  ${applyPackageFile}
 
-    #
-    # The following verification operations are expected to pass
-    #
+    Verify Provisioning Package    ${binPackageFile}    ${signCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${ownerCerFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiCerFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altCerFile}      1
 
-    # Verify that the package can be verified with the signed CA.cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the owner .cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the DDS Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the alt Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    #
-    # The following verification operations are expected to fail
-    #
-
-    # Verify that the package can not be verified with the signed CA.pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the owner .pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the DDS leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the alt Leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altPfxFile}
-    Should Be True  ${Result.rc} != 0
+    Verify Provisioning Package    ${binPackageFile}    ${signPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${ownerPfxFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altPfxFile}      1
 
 
 Build Enroll of MDM CA cert, signed by MDM_Leaf.pfx, and verify
@@ -381,45 +261,15 @@ Build Enroll of MDM CA cert, signed by MDM_Leaf.pfx, and verify
     Create Dfci Provisioning Package  ${binPackageFile}  ${signPfxFile}  ${ownerPfxFile}  ${ownerCerFile}  ${OWNER_KEY_INDEX}  @{TARGET_PARAMETERS}
     Print Provisioning Package        ${binPackageFile}  ${applyPackageFile}
 
-    #
-    # The following verification operations are expected to pass
-    #
+    Verify Provisioning Package    ${binPackageFile}    ${signCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${ownerCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${uefiCerFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altCerFile}      1
 
-    # Verify that the package can be verified with the signed CA.cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the owner .cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the DDS Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the alt Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    #
-    # The following verification operations are expected to fail
-    #
-
-    # Verify that the package can not be verified with the signed CA.pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the owner .pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the DDS leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the alt Leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altPfxFile}
-    Should Be True  ${Result.rc} != 0
+    Verify Provisioning Package    ${binPackageFile}    ${signPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${ownerPfxFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altPfxFile}      1
 
 
 Build DDS Unenroll signed by DDS_Leaf.pfx, and verify
@@ -451,38 +301,12 @@ Build DDS Unenroll signed by DDS_Leaf.pfx, and verify
     Create Dfci UnEnroll Package  ${binPackageFile}  ${signPfxFile}  ${OWNER_KEY_INDEX}  @{TARGET_PARAMETERS}
     Print Provisioning Package    ${binPackageFile}  ${applyPackageFile}
 
-    # The following verification operations are expected to pass
+    Verify Provisioning Package    ${binPackageFile}    ${signCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${ownerCerFile}
+    Verify Provisioning Package    ${binPackageFile}    ${uefiCerFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altCerFile}      1
 
-    # Verify that the package can be verified with the signed CA.cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the owner .cer
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the UEFI Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # Verify that the package can not be verified with the alt Leaf cer file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altCerFile}
-    Should Be True  ${Result.rc} == 0
-
-    # The following verification operations are expected to fail
-
-    # Verify that the package can not be verified with the signed CA.pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${signPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the owner .pfx
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${ownerPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the UEFI leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${uefiPfxFile}
-    Should Be True  ${Result.rc} != 0
-
-    # Verify that the package can not be verified with the alt Leaf pfx file
-    ${Result}=      Run Process    ${TOOL_DFCI_VERIFY}  ${binPackageFile}  ${altPfxFile}
-    Should Be True  ${Result.rc} != 0
+    Verify Provisioning Package    ${binPackageFile}    ${signPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${ownerPfxFile}    1
+    Verify Provisioning Package    ${binPackageFile}    ${uefiPfxFile}     1
+    Verify Provisioning Package    ${binPackageFile}    ${altPfxFile}      1

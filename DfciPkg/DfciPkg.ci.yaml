@@ -119,7 +119,8 @@
             "USBPORTENUM",
             "cherrypy",
             "xcopy",
-            "UINTN"
+            "UINTN",
+            "pyasn"
         ]
     }
 }
