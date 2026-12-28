@@ -1,3 +1,6 @@
-edk2-pytool-library>=0.10.13
-robotframework>=4.0.1
-robotremoteserver>=1.1.1
+cryptography==51.0.1
+edk2-pytool-library==0.23.18
+pyasn1==0.6.5
+pyasn1-modules==0.4.2
+robotframework==7.5.1
+robotremoteserver==1.1.1
